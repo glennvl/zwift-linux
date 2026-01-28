@@ -1,5 +1,32 @@
 ARG DEBIAN_VERSION=trixie
 
+FROM debian:${DEBIAN_VERSION}-slim AS build-libstrangle
+
+ARG LIBSTRANGLE_VERSION=0273e318e3b0cc759155db8729ad74266b74cb9b
+
+# Install prerequisites
+# - ca-certificates and git to fetch libstrangle source code
+# - build-essential for gcc compiler and make
+# - g++-multilib, gcc-multilib, libx11-dev, mesa-common-dev required by libstrangle
+RUN DEBIAN_FRONTEND="noninteractive" apt-get update \
+ && DEBIAN_FRONTEND="noninteractive" apt-get install --no-install-recommends -y \
+        build-essential \
+        ca-certificates \
+        g++-multilib \
+        gcc-multilib \
+        git \
+        libx11-dev \
+        mesa-common-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+# Build libstrangle
+# Apply patch to specific commit to fix compilation errors
+WORKDIR /usr/libstrangle
+ADD https://gitlab.com/torkel104/libstrangle.git#${LIBSTRANGLE_VERSION} .
+COPY libstrangle.patch .
+RUN git apply libstrangle.patch \
+ && make
+
 FROM debian:${DEBIAN_VERSION}-slim AS wine-base
 
 # Wine
@@ -123,5 +150,19 @@ COPY --chmod=755 zwift-auth.sh /bin/zwift-auth
 
 # hadolint ignore=DL3022 # https://github.com/hadolint/hadolint/issues/830
 COPY --from=launcher ZwiftLauncher.exe /bin/ZwiftLauncher.exe
+
+COPY --chmod=644 --from=build-libstrangle /usr/libstrangle/build/libstrangle.conf /etc/ld.so.conf.d/libstrangle.conf
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/build/libstrangle32.so /usr/local/lib/libstrangle/lib32/libstrangle.so
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/build/libstrangle64.so /usr/local/lib/libstrangle/lib64/libstrangle.so
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/build/libstrangle32_nodlsym.so /usr/local/lib/libstrangle/lib32/libstrangle_nodlsym.so
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/build/libstrangle64_nodlsym.so /usr/local/lib/libstrangle/lib64/libstrangle_nodlsym.so
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/build/libstrangle_vk32.so /usr/local/lib/libstrangle/lib32/libstrangle_vk.so
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/build/libstrangle_vk64.so /usr/local/lib/libstrangle/lib64/libstrangle_vk.so
+COPY --chmod=644 --from=build-libstrangle /usr/libstrangle/src/vulkan/libstrangle_vk.json /usr/local/share/vulkan/implicit_layer.d/libstrangle_vk.json
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/src/strangle.sh /usr/local/bin/strangle
+COPY --chmod=755 --from=build-libstrangle /usr/libstrangle/src/stranglevk.sh /usr/local/bin/stranglevk
+
+# create symlinks for libstrangle
+RUN ldconfig
 
 ENTRYPOINT ["entrypoint"]
