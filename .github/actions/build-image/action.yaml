@@ -50,15 +50,15 @@ runs:
       # files that when changed require a full rebuild of the image
       declare -a build_files_list=(
           src/Dockerfile
-          src/update_zwift.sh
+          src/update.sh
       )
 
       # files that when changed can be updated without needing a full rebuild
       declare -A embedded_files_map=(
           ["/etc/pulse/client.conf"]="src/pulse-client.conf"
-          ["/bin/entrypoint"]="src/entrypoint.sh"
-          ["/bin/zwift-auth"]="src/zwift-auth.sh"
-          ["/bin/run_zwift.sh"]="src/run_zwift.sh"
+          ["/opt/netbrain/zwift/entrypoint.sh"]="src/entrypoint.sh"
+          ["/opt/netbrain/zwift/authenticate.sh"]="src/authenticate.sh"
+          ["/opt/netbrain/zwift/launch.sh"]="src/launch.sh"
       )
 
       zwift="$(curl -s "${ZWIFT_VERSION_URL}" | grep -oP 'sversion="\K.*?(?=")' | cut -f 1 -d ' ')"
