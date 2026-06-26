@@ -59,6 +59,7 @@ runs:
           ["/opt/netbrain/zwift/entrypoint.sh"]="src/entrypoint.sh"
           ["/opt/netbrain/zwift/authenticate.sh"]="src/authenticate.sh"
           ["/opt/netbrain/zwift/launch.sh"]="src/launch.sh"
+          ["/opt/netbrain/zwift/lib-logging.sh"]="src/lib-logging.sh"
       )
 
       zwift="$(curl -s "${ZWIFT_VERSION_URL}" | grep -oP 'sversion="\K.*?(?=")' | cut -f 1 -d ' ')"
