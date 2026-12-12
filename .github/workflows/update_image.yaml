@@ -1,5 +1,5 @@
 ---
-name: Build 🡺 Deploy
+name: Build 🡺 Test 🡺 Deploy
 'on':
   pull_request:
   push:
@@ -50,6 +50,11 @@ jobs:
         rebuild: ${{ env.MANUAL_REBUILD || env.SCHEDULED_REBUILD }}
         registry: docker.io
         repository: ${{ vars.DOCKERHUB_REPOSITORY }}
+    - name: Test image
+      if: ${{ steps.build.outputs.updated == '1' || github.event_name != 'schedule' }}
+      uses: $/.github/actions/test-image
+      with:
+        image: ${{ format('{0}:latest', steps.build.outputs.image) }}
     - name: Deploy image
       if: ${{ steps.build.outputs.updated == '1' && github.event_name != 'pull_request' }}
       uses: $/.github/actions/deploy-image
