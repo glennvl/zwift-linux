@@ -1,0 +1,234 @@
+---
+name: Build image
+description: Build or update Zwift image as needed
+inputs:
+  rebuild:
+    description: force rebuild the image
+    required: false
+    default: 'false'
+  registry:
+    description: image registry
+    required: true
+  repository:
+    description: image repository
+    required: true
+outputs:
+  image:
+    description: fully qualified image
+    value: ${{ format('{0}/{1}', inputs.registry, inputs.repository) }}
+  tags:
+    description: comma-separated list of tags
+    value: ${{ steps.tags.outputs.list }}
+  updated:
+    description: was the image updated
+    value: ${{ steps.tags.outputs.updated }}
+runs:
+  using: composite
+  steps:
+  - name: Gather image metadata
+    id: bundled-metadata
+    env:
+      IMAGE: ${{ format('{0}/{1}:latest', inputs.registry, inputs.repository) }}
+    shell: bash
+    run: |
+      image_labels="$(docker buildx imagetools inspect "${IMAGE}" --format '{{ json .Image.Config.Labels }}')"
+
+      zwift="$(jq -r '.["org.opencontainers.image.version"] // empty' <<< "${image_labels}")"
+      commit="$(jq -r '.["org.opencontainers.image.revision"] // empty' <<< "${image_labels}")"
+      dockerfile="$(jq -r '.["io.github.netbrain.zwift.dockerfile"] // empty' <<< "${image_labels}")"
+      scripts="$(jq -r '.["io.github.netbrain.zwift.scripts"] // empty' <<< "${image_labels}")"
+
+      {
+          echo "zwift=${zwift}"
+          echo "commit=${commit}"
+          echo "dockerfile=${dockerfile}"
+          echo "scripts=${scripts}"
+      } >> "${GITHUB_OUTPUT}"
+  - name: Gather latest metadata
+    id: latest-metadata
+    env:
+      ZWIFT_VERSION_URL: https://cdn.zwift.com/gameassets/Zwift_Updates_Root/Zwift_ver_cur.xml
+    shell: bash
+    run: |
+      zwift="$(curl -s "${ZWIFT_VERSION_URL}" | grep -oP 'sversion="\K.*?(?=")' | cut -f 1 -d ' ')"
+      commit="$(git rev-parse HEAD)"
+      dockerfile="$(git rev-parse HEAD:src/Dockerfile)"
+
+      declare -A scripts_map=(
+          ["/bin/entrypoint"]="src/entrypoint.sh"
+          ["/bin/zwift-auth"]="src/zwift-auth.sh"
+          ["/bin/update_zwift.sh"]="src/update_zwift.sh"
+          ["/bin/run_zwift.sh"]="src/run_zwift.sh"
+      )
+
+      declare -a scripts_list=()
+      scripts_map_flattened=""
+      for image_script in "${!scripts_map[@]}"; do
+          local_script="${scripts_map["${image_script}"]}"
+          scripts_list+=("${local_script}")
+          scripts_map_flattened="${scripts_map_flattened},${image_script}:${local_script}"
+      done
+      scripts="$(sha256sum "${scripts_list[@]}" | sha256sum | cut -wf1)"
+
+      {
+          echo "zwift=${zwift}"
+          echo "commit=${commit}"
+          echo "dockerfile=${dockerfile}"
+          echo "scripts_map=${scripts_map_flattened#,}"
+          echo "scripts=${scripts}"
+      } >> "${GITHUB_OUTPUT}"
+  - name: Check up-to-date
+    id: check
+    env:
+      FORCE_REBUILD: ${{ inputs.rebuild }}
+      BUNDLED_ZWIFT: ${{ steps.bundled-metadata.outputs.zwift }}
+      BUNDLED_COMMIT: ${{ steps.bundled-metadata.outputs.commit }}
+      BUNDLED_DOCKERFILE: ${{ steps.bundled-metadata.outputs.dockerfile }}
+      BUNDLED_SCRIPTS: ${{ steps.bundled-metadata.outputs.scripts }}
+      LATEST_ZWIFT: ${{ steps.latest-metadata.outputs.zwift }}
+      LATEST_COMMIT: ${{ steps.latest-metadata.outputs.commit }}
+      LATEST_DOCKERFILE: ${{ steps.latest-metadata.outputs.dockerfile }}
+      LATEST_SCRIPTS: ${{ steps.latest-metadata.outputs.scripts }}
+    shell: bash
+    run: |
+      rebuild_image=0
+      update_zwift=0
+      update_scripts=0
+
+      if [[ ${FORCE_REBUILD} == "true" ]]; then
+          rebuild_image=1
+      elif [[ ${BUNDLED_COMMIT} == "${LATEST_COMMIT}" ]]; then
+          [[ ${BUNDLED_ZWIFT} != "${LATEST_ZWIFT}" ]] && update_zwift=1
+      elif [[ ${BUNDLED_DOCKERFILE} == "${LATEST_DOCKERFILE}" ]]; then
+          [[ ${BUNDLED_ZWIFT} != "${LATEST_ZWIFT}" ]] && update_zwift=1
+          [[ ${BUNDLED_SCRIPTS} != "${LATEST_SCRIPTS}" ]] && update_scripts=1
+      else
+          rebuild_image=1
+      fi
+
+      {
+          echo "rebuild_image=${rebuild_image}"
+          echo "update_zwift=${update_zwift}"
+          echo "update_scripts=${update_scripts}"
+      } >> "${GITHUB_OUTPUT}"
+  - name: Build image
+    if: ${{ steps.check.outputs.rebuild_image == '1' }}
+    env:
+      GITHUB_REPO: ${{ github.repository }}
+      REPO: ${{ inputs.repository }}
+      IMAGE: ${{ format('{0}/{1}:latest', inputs.registry, inputs.repository) }}
+      VERSION: ${{ steps.latest-metadata.outputs.zwift }}
+      COMMIT: ${{ steps.latest-metadata.outputs.commit }}
+      DOCKERFILE: ${{ steps.latest-metadata.outputs.dockerfile }}
+      SCRIPTS: ${{ steps.latest-metadata.outputs.scripts }}
+    shell: bash
+    run: |
+      docker build -t "${REPO}:build" src/
+
+      xvfb-run --auto-servernum --server-args="-ac -screen 0 800x600x24" bash -ec "
+          docker run \
+              --name zwift-build \
+              --security-opt seccomp=unconfined \
+              -e DISPLAY=\${DISPLAY} \
+              -e XAUTHORITY=\${XAUTHORITY} \
+              -e CONTAINER_TOOL=docker \
+              --device=/dev/dri \
+              -v /tmp/.X11-unix:/tmp/.X11-unix \
+              -v \${XAUTHORITY}:\${XAUTHORITY} \
+              ${REPO}:build \
+              --install
+      "
+
+      build_date="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+      docker commit \
+          --change="LABEL org.opencontainers.image.created=${build_date}" \
+          --change="LABEL org.opencontainers.image.revision=${COMMIT}" \
+          --change="LABEL org.opencontainers.image.version=${VERSION}" \
+          --change="LABEL org.opencontainers.image.source=https://github.com/${GITHUB_REPO}" \
+          --change="LABEL io.github.netbrain.zwift.dockerfile=${DOCKERFILE}" \
+          --change="LABEL io.github.netbrain.zwift.scripts=${SCRIPTS}" \
+          --change='CMD [""]' \
+          -m "build from zwift ${VERSION} and commit ${COMMIT}" \
+          zwift-build \
+          "${IMAGE}"
+  - name: Update scripts
+    if: ${{ steps.check.outputs.update_scripts == '1' }}
+    env:
+      IMAGE: ${{ format('{0}/{1}:latest', inputs.registry, inputs.repository) }}
+      SCRIPTS_MAP: ${{ steps.latest-metadata.outputs.scripts_map }}
+      SCRIPTS: ${{ steps.latest-metadata.outputs.scripts }}
+    shell: bash
+    run: |
+      docker create --name zwift-scripts "${IMAGE}"
+
+      IFS=',' read -ra script_pairs <<< "${SCRIPTS_MAP}"
+      for script_pair in "${script_pairs[@]}"; do
+          IFS=':' read -r image_script local_script <<< "${script_pair}"
+          docker cp "${local_script}" "zwift-scripts:${image_script}"
+      done
+
+      build_date="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+      docker commit \
+          --change="LABEL org.opencontainers.image.created=${build_date}" \
+          --change="LABEL io.github.netbrain.zwift.scripts=${SCRIPTS}" \
+          -m "update scripts to ${SCRIPTS}" \
+          zwift-scripts \
+          "${IMAGE}"
+  - name: Update Zwift
+    if: ${{ steps.check.outputs.update_zwift == '1' }}
+    env:
+      IMAGE: ${{ format('{0}/{1}:latest', inputs.registry, inputs.repository) }}
+      VERSION: ${{ steps.latest-metadata.outputs.zwift }}
+    shell: bash
+    run: |
+      xvfb-run --auto-servernum --server-args="-ac -screen 0 800x600x24" bash -ec "
+          docker run \
+              --name zwift-update \
+              --security-opt seccomp=unconfined \
+              -e DISPLAY=\${DISPLAY} \
+              -e XAUTHORITY=\${XAUTHORITY} \
+              -e CONTAINER_TOOL=docker \
+              --device=/dev/dri \
+              -v /tmp/.X11-unix:/tmp/.X11-unix \
+              -v \${XAUTHORITY}:\${XAUTHORITY} \
+              ${IMAGE} \
+              --update
+      "
+
+      build_date="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+      docker commit \
+          --change="LABEL org.opencontainers.image.created=${build_date}" \
+          --change="LABEL org.opencontainers.image.version=${VERSION}" \
+          --change='CMD [""]' \
+          -m "update zwift to ${VERSION}" \
+          zwift-update \
+          "${IMAGE}"
+  - name: Create tags
+    id: tags
+    env:
+      BUILD_IMAGE: ${{ steps.check.outputs.rebuild_image }}
+      UPDATE_SCRIPTS: ${{ steps.check.outputs.update_scripts }}
+      UPDATE_ZWIFT: ${{ steps.check.outputs.update_zwift }}
+      IMAGE: ${{ format('{0}/{1}', inputs.registry, inputs.repository) }}
+      VERSION: ${{ steps.latest-metadata.outputs.zwift }}
+    shell: bash
+    run: |
+      tags=""
+      updated=0
+
+      # always tag as latest
+      if [[ ${BUILD_IMAGE} == "1" ]] || [[ ${UPDATE_SCRIPTS} == "1" ]] || [[ ${UPDATE_ZWIFT} == "1" ]]; then
+          tags="${tags},latest"
+          updated=1
+      fi
+
+      # only tag as zwift version in case of full rebuild or zwift update
+      if [[ ${BUILD_IMAGE} == "1" ]] || [[ ${UPDATE_ZWIFT} == "1" ]]; then
+          tags="${tags},${VERSION}"
+          docker tag "${IMAGE}:latest" "${IMAGE}:${VERSION}"
+      fi
+
+      {
+          echo "list=${tags#,}"
+          echo "updated=${updated}"
+      } >> "${GITHUB_OUTPUT}"
