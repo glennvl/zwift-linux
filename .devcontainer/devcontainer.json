@@ -27,8 +27,11 @@
         "kennylong.kubernetes-yaml-formatter",
         "ms-azuretools.vscode-containers",
         "redhat.vscode-yaml",
+        "rust-lang.rust-analyzer",
         "streetsidesoftware.code-spell-checker",
-        "timonwong.shellcheck"
+        "tamasfe.even-better-toml",
+        "timonwong.shellcheck",
+        "vadimcn.vscode-lldb"
       ],
       "settings": {
         "nix.enableLanguageServer": true,
@@ -55,7 +58,7 @@
   },
   "postCreateCommand": "nix profile add --profile .nix-profile .#devtools",
   "remoteEnv": {
-    "PATH": "${containerEnv:PATH}:${containerWorkspaceFolder}/.nix-profile/bin"
+    "PATH": "${containerWorkspaceFolder}/.nix-profile/bin:${containerEnv:PATH}"
   },
   "remoteUser": "vscode"
 }
