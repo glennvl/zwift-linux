@@ -47,10 +47,19 @@ runs:
           echo "dockerfile_checksum=${dockerfile_checksum}"
           echo "embedded_files_checksum=${embedded_files_checksum}"
       } >> "${GITHUB_OUTPUT}"
+  - name: Build libstrangle
+    shell: bash
+    working-directory: src/libstrangle
+    run: |
+      docker build \
+          --file build.Dockerfile \
+          --output type=local,dest=../../target/x86_64-pc-windows-gnu/release \
+          .
   - name: Gather latest metadata
     id: latest-metadata
     env:
       ZWIFT_VERSION_URL: https://cdn.zwift.com/gameassets/Zwift_Updates_Root/Zwift_ver_cur.xml
+      BUILD_DIR: target/x86_64-pc-windows-gnu/release
     shell: bash
     run: |
       # files that when changed require a full rebuild of the image
@@ -65,7 +74,16 @@ runs:
           ["/bin/entrypoint"]="src/container/entrypoint.sh"
           ["/bin/zwift-auth"]="src/container/zwift-auth.sh"
           ["/bin/run_zwift.sh"]="src/container/run_zwift.sh"
-          ["/bin/ZwiftLauncher.exe"]="target/x86_64-pc-windows-gnu/release/ZwiftLauncher.exe"
+          ["/bin/ZwiftLauncher.exe"]="${BUILD_DIR}/ZwiftLauncher.exe"
+          ["/usr/local/lib/libstrangle/lib32/libstrangle.so"]="${BUILD_DIR}/libstrangle/libstrangle32.so"
+          ["/usr/local/lib/libstrangle/lib64/libstrangle.so"]="${BUILD_DIR}/libstrangle/libstrangle64.so"
+          ["/usr/local/lib/libstrangle/lib32/libstrangle_nodlsym.so"]="${BUILD_DIR}/libstrangle/libstrangle32_nodlsym.so"
+          ["/usr/local/lib/libstrangle/lib64/libstrangle_nodlsym.so"]="${BUILD_DIR}/libstrangle/libstrangle64_nodlsym.so"
+          ["/usr/local/lib/libstrangle/lib32/libstrangle_vk.so"]="${BUILD_DIR}/libstrangle/libstrangle_vk32.so"
+          ["/usr/local/lib/libstrangle/lib64/libstrangle_vk.so"]="${BUILD_DIR}/libstrangle/libstrangle_vk64.so"
+          ["/usr/local/share/vulkan/implicit_layer.d/libstrangle_vk.json"]="${BUILD_DIR}/libstrangle/libstrangle_vk.json"
+          ["/usr/local/bin/strangle"]="${BUILD_DIR}/libstrangle/strangle.sh"
+          ["/usr/local/bin/stranglevk"]="${BUILD_DIR}/libstrangle/stranglevk.sh"
       )
 
       zwift="$(curl -s "${ZWIFT_VERSION_URL}" | grep -oP 'sversion="\K.*?(?=")' | cut -f 1 -d ' ')"
@@ -164,7 +182,7 @@ runs:
       EMBEDDED_FILES_CHECKSUM: ${{ steps.latest-metadata.outputs.embedded_files_checksum }}
     shell: bash
     run: |
-      docker build --build-context launcher=target/x86_64-pc-windows-gnu/release -t "${REPO}:build" src/container/
+      docker build --build-context build=target/x86_64-pc-windows-gnu/release -t "${REPO}:build" src/container/
 
       xvfb-run --auto-servernum --server-args="-ac -screen 0 800x600x24" bash -ec "
           docker run \

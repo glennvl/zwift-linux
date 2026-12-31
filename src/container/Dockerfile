@@ -121,7 +121,20 @@ COPY --chmod=755 update_zwift.sh /bin/update_zwift.sh
 COPY --chmod=755 run_zwift.sh /bin/run_zwift.sh
 COPY --chmod=755 zwift-auth.sh /bin/zwift-auth
 
-# hadolint ignore=DL3022 # https://github.com/hadolint/hadolint/issues/830
-COPY --from=launcher ZwiftLauncher.exe /bin/ZwiftLauncher.exe
+# hadolint global ignore=DL3022 # https://github.com/hadolint/hadolint/issues/830
+COPY --from=build ZwiftLauncher.exe /bin/ZwiftLauncher.exe
+COPY --from=build --chmod=644 libstrangle/libstrangle_vk.json /usr/local/share/vulkan/implicit_layer.d/libstrangle_vk.json
+COPY --from=build --chmod=755 libstrangle/libstrangle_vk32.so /usr/local/lib/libstrangle/lib32/libstrangle_vk.so
+COPY --from=build --chmod=755 libstrangle/libstrangle_vk64.so /usr/local/lib/libstrangle/lib64/libstrangle_vk.so
+COPY --from=build --chmod=644 libstrangle/libstrangle.conf /etc/ld.so.conf.d/libstrangle.conf
+COPY --from=build --chmod=755 libstrangle/libstrangle32_nodlsym.so /usr/local/lib/libstrangle/lib32/libstrangle_nodlsym.so
+COPY --from=build --chmod=755 libstrangle/libstrangle32.so /usr/local/lib/libstrangle/lib32/libstrangle.so
+COPY --from=build --chmod=755 libstrangle/libstrangle64_nodlsym.so /usr/local/lib/libstrangle/lib64/libstrangle_nodlsym.so
+COPY --from=build --chmod=755 libstrangle/libstrangle64.so /usr/local/lib/libstrangle/lib64/libstrangle.so
+COPY --from=build --chmod=755 libstrangle/strangle.sh /usr/local/bin/strangle
+COPY --from=build --chmod=755 libstrangle/stranglevk.sh /usr/local/bin/stranglevk
+
+# Configure libstrangle shared libraries
+RUN ldconfig
 
 ENTRYPOINT ["entrypoint"]

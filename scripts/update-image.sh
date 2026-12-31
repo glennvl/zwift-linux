@@ -47,14 +47,23 @@ msgbox info "Updating image ${IMAGE}:${VERSION}"
 readonly TEMP_CONTAINER_NAME="zwift-push"
 readonly PROJECT_ROOT="${SCRIPT_DIR}/.."
 readonly SOURCE_DIR="${PROJECT_ROOT}/src"
-readonly LAUNCHER_DIR="${PROJECT_ROOT}/target/x86_64-pc-windows-gnu/release"
-readonly LAUNCHER_EXE="${LAUNCHER_DIR}/ZwiftLauncher.exe"
+readonly BUILD_DIR="${PROJECT_ROOT}/target/x86_64-pc-windows-gnu/release"
+readonly LAUNCHER_EXE="${BUILD_DIR}/ZwiftLauncher.exe"
+readonly LIBSTRANGLE_DIR="${BUILD_DIR}/libstrangle"
 
 # Check if ZwiftLauncher.exe has been built
 if [[ -f ${LAUNCHER_EXE} ]]; then
     msgbox debug "Found ZwiftLauncher.exe at ${LAUNCHER_EXE}"
 else
     msgbox error "ZwiftLauncher.exe not found, run ${SCRIPT_DIR}/build-launcher.sh to build it"
+    exit 1
+fi
+
+# Check if libstrangle has been built
+if [[ -f ${LIBSTRANGLE_DIR}/libstrangle64.so ]]; then
+    msgbox debug "Found libstrangle"
+else
+    msgbox error "libstrangle not found, run ${SCRIPT_DIR}/build-libstrangle.sh to build it"
     exit 1
 fi
 
@@ -65,6 +74,16 @@ declare -A SCRIPTS_MAP=(
     ["/bin/update_zwift.sh"]="${SOURCE_DIR}/container/update_zwift.sh"
     ["/bin/run_zwift.sh"]="${SOURCE_DIR}/container/run_zwift.sh"
     ["/bin/ZwiftLauncher.exe"]="${LAUNCHER_EXE}"
+    ["/etc/ld.so.conf.d/libstrangle.conf"]="${LIBSTRANGLE_DIR}/libstrangle.conf"
+    ["/usr/local/lib/libstrangle/lib32/libstrangle.so"]="${LIBSTRANGLE_DIR}/libstrangle32.so"
+    ["/usr/local/lib/libstrangle/lib64/libstrangle.so"]="${LIBSTRANGLE_DIR}/libstrangle64.so"
+    ["/usr/local/lib/libstrangle/lib32/libstrangle_nodlsym.so"]="${LIBSTRANGLE_DIR}/libstrangle32_nodlsym.so"
+    ["/usr/local/lib/libstrangle/lib64/libstrangle_nodlsym.so"]="${LIBSTRANGLE_DIR}/libstrangle64_nodlsym.so"
+    ["/usr/local/lib/libstrangle/lib32/libstrangle_vk.so"]="${LIBSTRANGLE_DIR}/libstrangle_vk32.so"
+    ["/usr/local/lib/libstrangle/lib64/libstrangle_vk.so"]="${LIBSTRANGLE_DIR}/libstrangle_vk64.so"
+    ["/usr/local/share/vulkan/implicit_layer.d/libstrangle_vk.json"]="${LIBSTRANGLE_DIR}/libstrangle_vk.json"
+    ["/usr/local/bin/strangle"]="${LIBSTRANGLE_DIR}/strangle.sh"
+    ["/usr/local/bin/stranglevk"]="${LIBSTRANGLE_DIR}/stranglevk.sh"
 )
 readonly SCRIPTS_MAP
 
