@@ -24,8 +24,9 @@ readonly XAUTHORITY="${XAUTHORITY:-}"
 
 # Initialize script constants
 readonly SOURCE_DIR="${SCRIPT_DIR}/../src"
-readonly LAUNCHER_DIR="${SCRIPT_DIR}/../target/x86_64-pc-windows-gnu/release"
-readonly LAUNCHER_EXE="${LAUNCHER_DIR}/ZwiftLauncher.exe"
+readonly BUILD_DIR="${SCRIPT_DIR}/../target/x86_64-pc-windows-gnu/release"
+readonly LAUNCHER_EXE="${BUILD_DIR}/ZwiftLauncher.exe"
+readonly LIBSTRANGLE_DIR="${BUILD_DIR}/libstrangle"
 
 # Initialize CONTAINER_TOOL
 msgbox info "Looking for container tool"
@@ -55,6 +56,14 @@ if [[ -f ${LAUNCHER_EXE} ]]; then
     msgbox debug "Found ZwiftLauncher.exe at ${LAUNCHER_EXE}"
 else
     msgbox error "ZwiftLauncher.exe not found, run ${SCRIPT_DIR}/build-launcher.sh to build it"
+    exit 1
+fi
+
+# Check if libstrangle has been built
+if [[ -f ${LIBSTRANGLE_DIR}/libstrangle64.so ]]; then
+    msgbox debug "Found libstrangle"
+else
+    msgbox error "libstrangle not found, run ${SCRIPT_DIR}/build-libstrangle.sh to build it"
     exit 1
 fi
 
@@ -138,7 +147,7 @@ cleanup() {
 trap cleanup EXIT
 
 msgbox info "Building image ${IMAGE}"
-if ${CONTAINER_TOOL} build --build-context "launcher=${LAUNCHER_DIR}" -t "${BUILD_NAME}" "${SOURCE_DIR}/container/"; then
+if ${CONTAINER_TOOL} build --build-context "build=${BUILD_DIR}" -t "${BUILD_NAME}" "${SOURCE_DIR}/container/"; then
     msgbox ok "Successfully built image ${IMAGE}"
 else
     msgbox error "Failed to build image! 😭"
